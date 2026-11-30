@@ -1,5 +1,10 @@
 # UniXNU sheng
 
+> **macOS 27 on a 12 GB sheng (this fork):** build and install guide in
+> [docs/macos-12gb.md](docs/macos-12gb.md) ([中文](docs/macos-12gb.zh.md)),
+> findings in [docs/macos-12gb-notes.md](docs/macos-12gb-notes.md)
+> ([中文](docs/macos-12gb-notes.zh.md)).
+
 Device support for Xiaomi Pad 6S Pro 12.4, codename `sheng`, with Qualcomm
 SM8550. The device profile selects
 [UniXNU-sm8550-common](https://github.com/UniXNU/UniXNU-sm8550-common). One

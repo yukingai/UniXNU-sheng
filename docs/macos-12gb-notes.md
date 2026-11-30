@@ -1,0 +1,132 @@
+# macOS 27 on a 12 GB sheng: stability notes (November 2026)
+
+These notes cover a 12 GB / 512 GB Xiaomi Pad 6S Pro (sheng) running zus12873's macOS stack, from 17 to 27 November 2026. They record why the system froze, the diagnostics added, the changes tried, and what worked. The code is on branch `sheng-12gb-macos` (section 9); the build steps are in [macos-12gb.md](macos-12gb.md). 中文版：[macos-12gb-notes.zh.md](macos-12gb-notes.zh.md).
+
+Status: archived until the 12 GB window lands in the current core.
+
+## 1. Setup
+
+| Item | Value |
+| --- | --- |
+| Device | sheng, 12 GB RAM, SM8550 |
+| OS | macOS 27.3 (26C5035r) |
+| Core | zus12873/UniXNU `2130c59` (local/on-main-20261117) |
+| Loader | zus12873/DarwinBoot `bdb6ff7` (local/window-9g), zus12873/uefi-sheng |
+| Window | 9 GiB (`owned_memory_size = 0x240000000`, `owned_memory_floor = 0x8C0000000`); macOS reports about 9.5 GiB |
+| Build | `.github/workflows/macos-lab.yml` on GitHub macOS runners |
+
+## 2. Three causes of freezes
+
+All three look the same to the user. The logs separate them.
+
+### 2.1 Full load at high temperature
+
+* Eight cores at full load: 1500 MHz ran 10 minutes of pure compute. 2000 and 2400 MHz froze during the login burst, then the watchdog reset into fastboot.
+* With temperature logging (section 4), full frequency drove cpu3-6 to 84–86 °C and the system froze after more than ten seconds above 80 °C. A ceiling starting at 65 °C held the same burst at 75–80 °C.
+* The PMIC log shows no over-temperature, UVLO or OCP record. The SoC locks up and the watchdog resets it through PS_HOLD.
+* The port has no OS thermal control. Android's thermal-engine is absent, so the SoC heats until the hardware's last-resort limits act. The fix is a thermal governor, not removing limits.
+
+### 2.2 Memory exhaustion
+
+* At 1500 MHz and normal temperature, the system froze after about 20 minutes. In the last 10 s, kernel threads used 33 s of CPU (`VM_memorystatus` 9.2 s, `VM_compressor` 7.6 s, `VM_cswap_trigger` 5.2 s), with repeated `memorystatus: killing_idle_process`.
+* `vm.swapusage` and `vm.compressor.swapper.swapouts_total` stayed at 0. No swap file was written.
+* The kernel is built with `CONFIG_JETSAM`. Near the compressor limit, `compressor_needs_to_swap()` drops the swap decision and wakes jetsam. `kern.memorystatus_swap_all_apps` is 0 and read-only; only the `kern.swap_all_apps` boot-arg or the device tree `/defaults` node sets it. macOS daemons relaunch after each kill, so the compressor never drains.
+* `/System/Volumes/VM` resolves into Data, is writable and has space (core `macos-vm-volume.patch`). Its location is not the problem.
+* rponeawa's report of 12 November (`rponeawa/macos-memory-diagnostics-run139`) measured swap growing to 4 GiB under 5 GiB of incompressible data. Swap works under some conditions; it never ran in our tests.
+
+### 2.3 Login burst
+
+* After login, dasd, widgets, Siri, the dynamic wallpaper, VTDecoder, Spotlight (mds, mdsync) and the icon service's Metal cache rebuild start together and saturate CPU and memory.
+* `disable-jobs=com.apple.dasd` reduced the burst. `sudo mdutil -a -i off` reduces memory pressure further.
+
+## 3. Diagnostics
+
+### 3.1 PMIC reset reasons (`package/BootReset.c`)
+
+* On PMK8550 (PMIC Gen3), the PON registers (PBS 0x800, HLOS 0x1300) do not hold reasons. The reasons are in the PON log FIFO in SDAM 0x74: push pointer at 0x46, data at 0x4B–0xBF, 4-byte entries `{state, event, data1, data0}`. Entries cross the 117-byte wrap.
+* Decode follows Linux `pmic-pon-log.c`:
+  * State: 0/6 FAULT, 1 PON, 2 POFF, 3 ON, 4 RESET, 5 OFF, 7 WARM_RESET.
+  * Event 06 RESET_TRIGGER: 0x80 KPDPWR_N_S2 (power key held), 0x83 PMIC watchdog, 0x84 PS_HOLD, 0x85 SW_RESET.
+  * Event 07 RESET_TYPE: 1 WARM, 4 SHUTDOWN, 7 HARD.
+  * Event 09 FAULT_REASON: data0 bit 6 UVLO, bit 5 OVLO; data1 bit 4 FAULT_WATCHDOG, bit 6 RESTART_PON, bit 7 OVERTEMP_STAGE3.
+  * Event 0C FUNDAMENTAL_RESET: data0 is S3_RESET_REASON.
+* The PON log read during a boot describes the reset that ended the previous boot.
+
+### 3.2 Temperatures (`package/ThermalProbe.cpp`)
+
+* `thermal=1` or `cpufreq=5` maps the three TSENS controllers. Each log round prints `[thermal]`, `[thermal lmh]` and `[thermal limit]`.
+* These rows belonged to the `log-power` group. `zus-plus-thermal` moves `thermal` and `cpu thermal` to LogSys so they are always logged.
+
+### 3.3 Reading the boot log
+
+* A slot's `t=` lags the kernel message timestamps by about 24 s. Align with `[timebase] physical=`.
+* The header's `rounds=` can miss the last slots before a reset. Read slots directly from `log.bin` at block `slot_first + 16 × n` and use `[pmic rtc] seconds=` to keep to one boot.
+
+## 4. Thermal governor (`package/CpuFreqProbe.cpp`, `cpufreq=5`)
+
+* Mode 5 is mode 4 (load-based scaling) with a temperature ceiling. It samples every 16 windows (about 256 ms) and takes the hottest of cpu0-2, cpu3-6, cpu7, cpuss and gpu.
+* Below `cpufreq-hot` (default 65 °C) there is no thermal ceiling. Each further 5 °C lowers the ceiling one step: 2400, 2000, 1500, 1000 MHz. A step is left 5 °C below the temperature that entered it. Before the first reading the ceiling is 1500 MHz.
+* The log row is `[cpu thermal] level hottest peak ceiling changes hot/samples nodata`.
+* Measured: with the first step at 75 °C the peak was 86 °C and the system froze. With 65 °C the login burst stayed at 75–80 °C.
+
+## 5. Brightness (merged upstream)
+
+* The Control Center brightness bar was fixed, and the backlight row showed `L st=4 req=0`: the driver worked but received no requests.
+* Cause: with `vmm-present` in the device tree, CoreBrightness selects its virtual-device mode and drops requests. The iPadOS fix (`BacklightMode.m` in backboardd) is not loaded on macOS because the macOS profile removes AppSync.
+* Fix: zus12873's `macos-vmm-present-proc-filter.patch` (`vmm-hide=`, listed processes read `kern.hv_vmm_present` as 0) with `corebrightnessd` in the list. Brightness works. Upstream merged witheredAd's macOS brightness fix on 28 November.
+
+## 6. Moving a kernel into an existing image
+
+To keep the user's Data seed and avoid Initialize, we moved newly built payloads into an existing boot image. Rules:
+
+1. Replace the whole set from one build: `kernel.macho`, `.json`, `.rootpolicies`, `.gpuaddon`, `.trustcache` and `.adt`. A kernel with another build's root policies stops at `SourceStorage: root policy handoff or authentication failed`.
+2. Use the same build's firmware. The Android kernel section of boot.img is the UEFI firmware with DarwinBoot. Builds on one core accept each other's firmware; a newer core needs its own.
+3. Replace the cached seed's Data UUID in the kernel (it appears once as ASCII) with the device's UUID, and keep the image's `scratch-data.img`.
+4. Kernel arguments are limited to 1000 bytes. Arguments that do not fit can go in `PE_builtin_boot_args` in `package/BootWatchdogPolicy.c`. Keep `ethernet=1`: it is the Wi-Fi network interface, and without it boot stops at 40 %.
+
+## 7. Current core and the 12 GB window
+
+We tried the core of 26 November (zus12873 `cf924b2`) for the new GPU stack:
+
+* The official `devicetree.py` and DarwinBoot accept at most 8 GiB. A 9 GiB window gives `DARWINBOOT: boot refused: Compromised Data` in the menu.
+* unixnu's `update_submodules` runs `git submodule update` and restores the core's pinned DarwinBoot. Stage the window-9g checkout with `git add drivers/DarwinBoot` first.
+* With the correct loader, the new kernel stopped before its first log line. The 9 GiB window also needs kernel patches from zus12873's older core (4 KiB bootstrap table capacity, excluded ranges inside the window, outside-memory adoption), which the current core lacks.
+* A 12 GB device needs those patches in the current core, or an 8 GiB window (untested).
+
+## 8. Changes that did not work
+
+* `sheng-macos-compressor-swap.patch` (tag `archive/zus-plus-swapfix`, not in `sheng-12gb-macos`) keeps the swap decision instead of calling jetsam. Swap still did not run, jetsam no longer freed memory, and the system froze about 2 minutes after boot. This is worse than no patch. A fix must fall back to jetsam when no swap file can be written.
+* `kern.swap_all_apps` in the device tree boots when the root policies match, but iPadOS-style app swap only swaps processes marked swappable. Its effect on macOS processes is unconfirmed.
+* Six cores: `cpus=` panics in ArmCpu; trimming `cpu_regs` in the ADT boots but did not fix the freezes.
+* 5 GHz Wi-Fi freezes on join; 2.4 GHz works.
+* USB peripherals get no VBUS.
+
+## 9. Where the code is
+
+Branch `sheng-12gb-macos` holds everything that worked:
+
+| Change | Files |
+| --- | --- |
+| Extra administrator accounts (`UNIXNU_EXTRA_USERS`) | `.github/workflows/macos-lab.yml`, `scripts/prepare-macos-install.py` |
+| Touch, ArmCpu, CpuFreqProbe domains by MPIDR | `package/` |
+| PMIC PON log FIFO | `package/BootReset.c` |
+| `lite=1` per-user LaunchAgent disables | `package/BootWatchdogPolicy.c` |
+| Thermal governor and temperature rows | `package/CpuFreqProbe.cpp`, `package/ThermalProbe.cpp`, `package/BootLog.c` |
+| Brightness | `patches/xnu-12377/macos-vmm-present-proc-filter.patch`, `vmm-hide=corebrightnessd` |
+| Windows and image tools | `scripts/sheng-12gb/` |
+
+Experiments that failed are kept as tags, not branches:
+
+| Tag | Commit | Content |
+| --- | --- | --- |
+| `archive/zus-plus-swapfix` | e17dbab | Compressor swap patch (section 8) |
+| `archive/zus-plus-next` | 0f4486c | Governor, swap patch and brightness |
+| `archive/zus-plus-next-gpu` | 82d5e93 | Current core, new GPU, 9 GiB window (kernel stops early) |
+| `archive/zus-plus-next-gpu-official` | 197d45a | Current core, 8 GiB window (not built) |
+
+## 10. Credits
+
+* zus12873 (huanmeng): the stack, the 12 GB window, `vmm-hide`, GPU IO coherence.
+* rponeawa: swap and memory reports.
+* witheredAd and DinnerABC: brightness, power-button sleep.
+* The UniXNU maintainers.
