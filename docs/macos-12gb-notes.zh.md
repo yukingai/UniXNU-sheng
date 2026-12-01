@@ -38,7 +38,7 @@
 
   ![活动监视器显示物理内存 9.51 GB、Swap Used: 0 bytes](images/notes/swap-zero-9gb-window.jpg)
 
-  有一次截图是在 Wi-Fi 连接失败时拍的（见下面 2.4，就是显示 link-local 地址那张），同一个面板里 `Swap Used` 显示的是 316.0 MB，而不是 0。这个读数只出现过这一次，没有专门复现过，所以暂时不改上面"交换从没发生"的结论；在专门复现之前，把 316 MB 这个读数当作未确认的个例，而不是交换恢复工作的证据。
+  有两次独立的截图显示了不同的读数：一次是 Wi-Fi 连接失败时拍的（见 2.4），`Swap Used` 显示 316.0 MB；另一次是开 SSH 时拍的（见 3.5），显示 320.9 MB。与此相对，用 `ssh-remote/remote.sh`（3.5 节）做的两次连续监控（每 5 秒采样一次，各跑了好几分钟）全程 `vm.swapusage: total = 0.00M used = 0.00M`，一直没变过。所以 ~320 MB 这个交换量是真实出现过两次的状态，不是单次读错；但我们还没找到是什么条件触发的，在我们专门测过的那些场景（满核负载、慢速内存耗尽）下，它仍然和 2.2 里"交换从没发生"的结论矛盾。在找到触发条件之前，可以理解为：交换在某种我们还没锁定的条件下是会发生的，只是不在本节描述的负载模式里。
 
 ### 2.3 开机高峰
 
@@ -89,6 +89,23 @@
 | `sheng-latency-report.py` | 已被上面三个脚本解码过的 `RUN/diag` 目录 | 一份 JSON 汇总：帧间隔百分位、GPU 分配 wire 耗时、超过 8.33 ms 的整屏 pass、编码线程调度、客户端崩溃 |
 
 这些和 `read-sheng-log-win.py` 原有的 `log.bin`/`slots.txt`/`msgbuf.txt` 解码是互补关系：采集完之后跑一遍，把原始轨迹文件变成第 2 节里引用的帧延迟、触摸延迟数据。
+
+### 3.5 通过 SSH 拿到一个实时 shell（`scripts/sheng-12gb/ssh-remote/`）
+
+设置 App 里的"远程登录"开关在这个移植版上不起作用（`sudo systemsetup -setremotelogin on` 会报 "Turning Remote Login on or off requires Full Disk Access privileges"）；直接启用 sshd 即可：
+
+```sh
+sudo launchctl enable system/com.openssh.sshd
+sudo launchctl bootstrap system /System/Library/LaunchDaemons/ssh.plist
+```
+
+![终端显示 systemsetup -setremotelogin 失败，然后用 launchctl enable/bootstrap 启用了 sshd](images/notes/openssh-sshd-enable.jpg)
+
+sshd 跑起来之后，`ssh-remote/make-key.ps1` 会生成一个 SSH 密钥（如果还没有的话）并打开 GitHub 的添加密钥页面；`ssh-remote/ssh-monitor.ps1`（由 `SSH监控.bat` 启动）会询问平板的 IP 和账户，然后通过这个连接把 `ssh-remote/remote.sh` 的内容发过去跑，并把输出同时存一份到 `ssh-logs/`。`remote.sh` 先拍一张快照（`sw_vers`、`vm_stat`、`vm.swapusage`、内存/CPU 占用最高的进程、不可中断/已停止的进程、最近的内核日志、诊断报告），然后每 5 秒循环一次精简版，直到你按 Ctrl+C。
+
+上面 2.2 里第二个 `Swap Used: 320.9 MB` 的读数，就是用这套工具在会话中途拍的一张快照里发现的——不是来自那两次连续 5 秒循环的监控（那两次各跑了好几分钟，全程都是 `0.00M`）。
+
+![同一次会话里 Memory Pressure 面板显示 Swap Used: 320.9 MB](images/notes/ssh-remote-login-swap.jpg)
 
 ## 4. 温控调速器（`package/CpuFreqProbe.cpp`，`cpufreq=5`）
 

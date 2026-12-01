@@ -36,7 +36,7 @@ All three look the same to the user. The logs separate them.
 
   ![Activity Monitor showing 9.51 GB physical memory and Swap Used: 0 bytes](images/notes/swap-zero-9gb-window.jpg)
 
-  One capture taken during a Wi-Fi join failure (its link-local address is the subject of the screenshot below) showed `Swap Used: 316.0 MB` in the same panel instead of 0. We have not reproduced that reading outside of that one capture, so we are not revising the "swap never ran" finding above until it is reproduced deliberately; treat the 316 MB reading as unconfirmed rather than as evidence that swap is now working.
+  Two separate captures show a different reading: one taken during a Wi-Fi join failure (section 2.4) showed `Swap Used: 316.0 MB`, and one taken while enabling SSH (section 3.5) showed `Swap Used: 320.9 MB`. Against that, two continuous 5-second-interval monitoring sessions over SSH (`ssh-remote/remote.sh`, section 3.5), each running several minutes, read `vm.swapusage: total = 0.00M used = 0.00M` throughout and never saw it move. So swap at ~320 MB is a real, repeatable state we've now seen twice, not a one-off misread — but we don't yet know what triggers it, and it still contradicts "swap never ran" from 2.2 above under the conditions we've tested deliberately (full-core load, slow memory exhaustion). Until we isolate the trigger, read this as: swap can engage, under some condition we haven't pinned down yet, outside of the load patterns this section describes.
 
 ### 2.3 Login burst
 
@@ -87,6 +87,23 @@ All three look the same to the user. The logs separate them.
 | `sheng-latency-report.py` | a `RUN/diag` tree already decoded by the three scripts above | one JSON summary: frame-interval percentiles, GPU-allocation wire times, full-screen pass times over 8.33 ms, encode-thread scheduling, client crashes |
 
 These complement `read-sheng-log-win.py`'s existing `log.bin`/`slots.txt`/`msgbuf.txt` decode; run them after a capture to turn the raw trace files into the frame- and touch-latency figures referenced in section 2.
+
+### 3.5 A live shell over SSH (`scripts/sheng-12gb/ssh-remote/`)
+
+The Settings app's Remote Login toggle doesn't work on this port (`sudo systemsetup -setremotelogin on` fails with "Turning Remote Login on or off requires Full Disk Access privileges"); enable sshd directly instead:
+
+```sh
+sudo launchctl enable system/com.openssh.sshd
+sudo launchctl bootstrap system /System/Library/LaunchDaemons/ssh.plist
+```
+
+![Terminal showing systemsetup -setremotelogin failing, then sshd enabled via launchctl enable/bootstrap](images/notes/openssh-sshd-enable.jpg)
+
+Once sshd is running, `ssh-remote/make-key.ps1` generates an SSH key (if needed) and opens GitHub's add-key page; `ssh-remote/ssh-monitor.ps1` (launched by `SSH监控.bat`) prompts for the tablet's IP and account, then streams `ssh-remote/remote.sh` over the connection and tees the output to `ssh-logs/`. `remote.sh` takes one snapshot (`sw_vers`, `vm_stat`, `vm.swapusage`, top memory/CPU processes, uninterruptible/stopped processes, recent kernel log lines, diagnostic reports) and then loops a shorter one every 5 seconds until interrupted.
+
+This is how we found the second `Swap Used: 320.9 MB` reading in section 2.2: a snapshot taken mid-session, not from one of the continuous 5-second loops (those two loops, each several minutes long, stayed at `0.00M` throughout).
+
+![Memory Pressure panel during the same session showing Swap Used: 320.9 MB](images/notes/ssh-remote-login-swap.jpg)
 
 ## 4. Thermal governor (`package/CpuFreqProbe.cpp`, `cpufreq=5`)
 
