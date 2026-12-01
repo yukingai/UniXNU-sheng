@@ -143,7 +143,7 @@ The kernel writes its diagnostic log to a reserved UFS window. To read it after 
 
 1. Hold **Power + Volume down** until fastboot.
 2. Boot the read-only log reader: `fastboot boot sheng-linux-log.img`. Build it with `package/linux-log/build-linux-log-boot.py`; it mounts and writes nothing on UFS.
-3. Run `python scripts\sheng-12gb\read-sheng-log-win.py --out sheng-logs`. It finds the reader's COM port, saves `log.bin`, `slots.txt`, `msgbuf.txt` and `latest.txt`, and returns the tablet to fastboot.
+3. Run `python scripts\sheng-12gb\read-sheng-log-win.py --out sheng-logs`. It finds the reader's COM port, saves `log.bin`, `slots.txt`, `msgbuf.txt` and `latest.txt`, and returns the tablet to fastboot. To skip the command line, put `scripts/sheng-12gb/安装依赖.bat`, `读取日志.bat` and your built `sheng-linux-log.img` in one folder, double-click the former once to install `pyserial`, then double-click `读取日志.bat` to run steps 1–3 (it looks for `fastboot.exe` in that folder or on PATH).
 4. For GPU, frame-timing and touch-latency figures, run `decode-gpu-trace.py`, `decode-sheng-latency.py` and `decode-sheng-touchpath.py` on the matching `.bin` files under the capture's `diag/files`, then `sheng-latency-report.py` on the resulting `diag` tree. [macos-12gb-notes.md §3.4](macos-12gb-notes.md#34-gpu-latency-and-touch-traces-scriptssheng-12gb) has the input/output of each script.
 
 Useful rows: `[thermal]` and `[cpu thermal]` for temperatures, `kernel threads` and `KC` for kernel CPU use
