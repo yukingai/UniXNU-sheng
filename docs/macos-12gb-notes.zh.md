@@ -97,7 +97,7 @@
 
 ## 8. 没成功的尝试（别再踩）
 
-* **"Mac 式交换"补丁**（`sheng-macos-compressor-swap.patch`，分支 `zus-plus-swapfix`，未并入 `sheng-12gb-macos`）：压缩区快满时坚持交换、不叫 jetsam。实际交换没发生，进程也不再被杀，系统开机约 2 分钟就卡死——比不打补丁更糟。要改成"交换失败就退回杀进程"，或先查清交换为什么不写。
+* **"Mac 式交换"补丁**（[docs/experiments/compressor-swap.patch](experiments/compressor-swap.patch)，未启用）：压缩区快满时坚持交换、不叫 jetsam。实际交换没发生，进程也不再被杀，系统开机约 2 分钟就卡死——比不打补丁更糟。要改成"交换失败就退回杀进程"，或先查清交换为什么不写。
 * **设备树加 `kern.swap_all_apps`**：本身能开机（之前开不了机是 VRO 没配套），但 iPad 式"应用交换"只换出被标为可交换的应用，对 macOS 进程效果未确认。
 * **限 6 核**（`cpus=` 会触发 ArmCpu 断言 panic；改 ADT cpu_regs 可开机但没解决问题）。
 * **5 GHz Wi-Fi**：连接时卡死，2.4 GHz 正常。
@@ -117,14 +117,14 @@
 | 亮度 | `patches/xnu-12377/macos-vmm-present-proc-filter.patch`、`vmm-hide=corebrightnessd` |
 | Windows 与镜像工具 | `scripts/sheng-12gb/` |
 
-失败的实验保留为以下分支：
+失败的实验以补丁形式保存在 [docs/experiments](experiments)。在 `sheng-12gb-macos` 上按顺序 `git apply`：
 
-| 分支 | 提交 | 内容 |
-| --- | --- | --- |
-| `zus-plus-swapfix` | e17dbab | 压缩器交换补丁（第 8 节） |
-| `zus-plus-next` | 0f4486c | 温控 + 交换补丁 + 亮度 |
-| `zus-plus-next-gpu` | 82d5e93 | 新核心 + 新 GPU + 9 GiB 窗口（内核早期卡住） |
-| `zus-plus-next-gpu-official` | 197d45a | 新核心 + 8 GiB 窗口（未编译） |
+| 补丁 | 内容 |
+| --- | --- |
+| [compressor-swap.patch](experiments/compressor-swap.patch) | 压缩器交换补丁（第 8 节）；开机约 2 分钟卡死 |
+| [next-gpu-workflow.patch](experiments/next-gpu-workflow.patch) | 需先打上一个补丁。新核心 `cf924b2`、新 GPU（AdrenoMetal `e0d8c3c`）、DarwinBoot `bdb6ff7`、workflow 中的 9 GiB devicetree 检查。内核在第一行日志前卡住，因为新核心缺少 zus12873 的 9 GiB 内核补丁 |
+
+8 GiB 方案（官方 DarwinBoot 与内存上限）从未编译成功，不再保留。
 
 ## 10. 致谢
 

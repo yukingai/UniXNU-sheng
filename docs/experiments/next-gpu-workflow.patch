@@ -1,0 +1,183 @@
+diff --git a/.github/workflows/macos-lab.yml b/.github/workflows/macos-lab.yml
+index 76ba424..572402d 100644
+--- a/.github/workflows/macos-lab.yml
++++ b/.github/workflows/macos-lab.yml
+@@ -55,7 +55,7 @@ jobs:
+         uses: actions/checkout@v4
+         with:
+           repository: zus12873/UniXNU
+-          ref: 2130c59a0335bc449a9a6760a15f9950ada0ddcb
++          ref: cf924b27d6d17e171800436251287d01948fb9c7
+           path: UniXNU
+           submodules: false
+       - name: Check out core submodules (three of them from the zus12873 forks)
+@@ -63,13 +63,18 @@ jobs:
+         run: |
+           set -e
+           git submodule init
+-          git config submodule.drivers/Adreno740.url https://github.com/zus12873/Adreno740.git
+           git config submodule.drivers/AdrenoMetal.url https://github.com/zus12873/AdrenoMetal.git
+           git config submodule.drivers/DarwinBoot.url https://github.com/zus12873/DarwinBoot.git
+           git submodule update --recursive
+-          # AdrenoMetal: the official tip (R2507 runtime, Shader Cache sleep and login-registration fixes, copied host buffer guards)
+-          git -C drivers/AdrenoMetal fetch https://github.com/UniXNU/AdrenoMetal cc0a4e8e57d20f4a4698753c2530875f2b10c0ca
+-          git -C drivers/AdrenoMetal checkout --detach cc0a4e8e57d20f4a4698753c2530875f2b10c0ca
++          # AdrenoMetal: zus12873 fix/iosurface-row-alignment (official main 2026-11-25: metal2vulkan fork, zero-copy host imports, YCbCr via compute; + 16-byte IOSurface rows)
++          git -C drivers/AdrenoMetal fetch https://github.com/zus12873/AdrenoMetal e0d8c3c90323e7f52f6464d585a1d4d401bbd300
++          git -C drivers/AdrenoMetal checkout --detach FETCH_HEAD
++          # DarwinBoot: zus12873 local/window-9g (the official pin 5243c68 plus the 9 GiB window, the 12 GB layout)
++          git -C drivers/DarwinBoot fetch https://github.com/zus12873/DarwinBoot bdb6ff7119780083ada9683cc34d54fbd3c8c9cb
++          git -C drivers/DarwinBoot checkout --detach bdb6ff7119780083ada9683cc34d54fbd3c8c9cb
++          # Record both pins in the core index: unixnu's update_submodules runs `git submodule update`, which would put the
++          # core's own pins back (official DarwinBoot 5243c68 refuses the 9 GiB window: "boot refused: Compromised Data").
++          git add drivers/DarwinBoot drivers/AdrenoMetal
+           git submodule status
+       - name: ArmCpu starts only the first armcpu-cpus=N cores (default all)
+         run: |
+@@ -110,6 +115,23 @@ jobs:
+             UniXNU/out/sheng/macos-27.3-26C5035r/sheng_macos/runtime/data.dbr
+             device/drivers/Ath12kWifi/deps
+             device/.cache/firmware
++      - name: Restore the 12 GB window options in the newer core's device tree generator (zus12873's local core had them)
++        run: |
++          python3 - <<'PY'
++          import pathlib
++          p = pathlib.Path('UniXNU/scripts/unixnu/devicetree.py'); s = p.read_text()
++          a = "        if not 0x10000000 <= size <= 0x200000000 or size % 0x200000:\n            raise Error('Owned memory must be 256 MiB to 8 GiB in 2 MiB steps')\n"
++          assert s.count(a) == 1, 'owned memory check not found'
++          s = s.replace(a, "        if not 0x10000000 <= size <= 0x240000000 or size % 0x200000:\n            raise Error('Owned memory must be 256 MiB to 9 GiB in 2 MiB steps')\n")
++          b = "        chosen.append(('darwinboot-memory-excluded', bytes(16 * slots)))\n"
++          assert s.count(b) == 1, 'excluded-range table not found'
++          s = s.replace(b, b + "    if options.get('owned_memory_floor') is not None:\n        floor = int(str(options['owned_memory_floor']), 0)\n        if not 0 < floor < 1 << 64 or floor % 0x200000 or not options.get('owned_memory_size') or not options.get('owned_memory_excluded_ranges'):\n            raise Error('Owned memory floor: a nonzero 2 MiB-aligned address with owned_memory_size and owned_memory_excluded_ranges')\n        chosen.append(('darwinboot-memory-floor', struct.pack('<Q', floor)))\n")
++          p.write_text(s)
++          print('9 GiB window and floor restored')
++          PY
++      - name: Drop the cached Mesa tree (built for the older core's patch sequence)
++        run: |
++          rm -rf UniXNU/out/sheng/macos-27.3-26C5035r/sheng_macos/tree/.cache/mesa-work UniXNU/out/sheng/macos-27.3-26C5035r/sheng_macos/tree/build/mesa-tu-macos27
+       - name: Refresh pinned translator checkout
+         run: |
+           python3 - <<'PYTHON'
+diff --git a/package/BootWatchdogPolicy.c b/package/BootWatchdogPolicy.c
+index d4c8db7..4d3bfa1 100644
+--- a/package/BootWatchdogPolicy.c
++++ b/package/BootWatchdogPolicy.c
+@@ -62,7 +62,7 @@ static const char lite_jobs[]=
+ // scaled timebase itself, signatures are authenticated per block at first use, the cover touchpad takes a lone contact, the
+ // scheduler's two-cluster matrix, the boot payload's memory returned, the thermal probe (sampled every 100 ms) and the level macOS
+ // reads from it, and the board clock. The Metal plugin reads its own switches from kern.bootargs, so they stay on the command line.
+-char PE_builtin_boot_args[]="owner-staged-apps=1 owner-dataprotect=1 uefi-watchdog=1 vmm-hide=corebrightnessd disable-jobs=com.apple.cameracaptured sched_preemption_disable_debug_mode=0 interrupt-masked-debug-mode=0 validation_disables=0x11040"
++char PE_builtin_boot_args[]="owner-staged-apps=1 owner-dataprotect=1 uefi-watchdog=1 vmm-hide=adid,fairplayd,fairplaydeviceidentityd,akd,corebrightnessd gpu-owned-coherent=1 disable-jobs=com.apple.cameracaptured sched_preemption_disable_debug_mode=0 interrupt-masked-debug-mode=0 validation_disables=0x11040"
+ #if XNU_TARGET_OS_OSX
+     " timebase-user=1 cs-lazy=1 keyboard-lone=1 armcpu-edge=1 boot-payload-release=1 thermal=1 thermal-ms=100 thermal-level=1 board-clock=7 gpu-pool=0"
+ #endif
+diff --git a/patches/xnu-12377/macos-vmm-present-proc-filter.patch b/patches/xnu-12377/macos-vmm-present-proc-filter.patch
+deleted file mode 100644
+index 0a674b8..0000000
+--- a/patches/xnu-12377/macos-vmm-present-proc-filter.patch
++++ /dev/null
+@@ -1,95 +0,0 @@
+-Scope kern.hv_vmm_present per process with boot-arg vmm-hide.
+-
+-AMFI reads /defaults/vmm-present directly from the device tree, whereas userspace
+-daemons read kern.hv_vmm_present through sysctl_vmm_present(). Allowing vmm-hide
+-to return 0 for named daemons (matched against the 32-byte proc_best_name) lets
+-adid, fairplayd, fairplaydeviceidentityd and akd take the physical FairPlayIOKit
+-and Anisette paths without disturbing AMFI, watchdogd or WindowServer.
+-
+-diff --git a/bsd/kern/hvg_sysctl.c b/bsd/kern/hvg_sysctl.c
+-index fb0b67c..aeae540 100644
+---- a/bsd/kern/hvg_sysctl.c
+-+++ b/bsd/kern/hvg_sysctl.c
+-@@ -26,9 +26,11 @@
+-  * @APPLE_OSREFERENCE_LICENSE_HEADER_END@
+-  */
+- 
+-+#include <sys/proc.h>
+- #include <sys/sysctl.h>
+- #include <libkern/libkern.h>
+- #include <kern/hvg_hypercall.h>
+-+#include <pexpert/pexpert.h>
+- #include <stdbool.h>
+- 
+- /* Translate hypercall error code to syscall error code */
+-@@ -132,6 +134,31 @@ sysctl_get_bootsessionuuid(__unused struct sysctl_oid *oidp,
+- 	return SYSCTL_OUT(req, &uuid, sizeof(uuid));
+- }
+- 
+-+extern const char *proc_best_name(proc_t p);
+-+volatile uint32_t native_vmm_hide_hits = 0;
+-+
+-+static bool
+-+native_vmm_present_hidden_in_list(const char *list, const char *pname)
+-+{
+-+	if (list == NULL || pname == NULL || pname[0] == '\0' ||
+-+	    list[0] == '\0' || strcmp(list, "0") == 0 || strcmp(list, "none") == 0) {
+-+		return false;
+-+	}
+-+	size_t plen = strlen(pname);
+-+	for (const char *item = list; *item != '\0';) {
+-+		const char *comma = strchr(item, ',');
+-+		size_t len = comma != NULL ? (size_t)(comma - item) : strlen(item);
+-+		if (len == plen && strncmp(item, pname, len) == 0) {
+-+			return true;
+-+		}
+-+		if (comma == NULL) {
+-+			break;
+-+		}
+-+		item = comma + 1;
+-+	}
+-+	return false;
+-+}
+-+
+- static int
+- sysctl_vmm_present(__unused struct sysctl_oid *oidp,
+-     __unused void *arg1, __unused int arg2, struct sysctl_req *req)
+-@@ -147,6 +174,38 @@ sysctl_vmm_present(__unused struct sysctl_oid *oidp,
+- #endif
+- 
+- 	vmm_present = !!vmm_present;
+-+	if (vmm_present != 0 && req != NULL && req->p != NULL) {
+-+		static char vmm_hide[256];
+-+		static int vmm_hide_state; /* 0 unread, 1 reading, 2 absent, 3 present */
+-+		int state = __atomic_load_n(&vmm_hide_state, __ATOMIC_ACQUIRE);
+-+		const char *active_list = NULL;
+-+		char fallback[256];
+-+		if (state < 2) {
+-+			int expected = 0;
+-+			if (__atomic_compare_exchange_n(&vmm_hide_state, &expected, 1, false,
+-+			    __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) {
+-+				bool has_arg = PE_parse_boot_arg_str("vmm-hide", vmm_hide, sizeof(vmm_hide));
+-+				vmm_hide[sizeof(vmm_hide) - 1] = '\0';
+-+				state = has_arg ? 3 : 2;
+-+				__atomic_store_n(&vmm_hide_state, state, __ATOMIC_RELEASE);
+-+			} else if (expected < 2) {
+-+				if (PE_parse_boot_arg_str("vmm-hide", fallback, sizeof(fallback))) {
+-+					fallback[sizeof(fallback) - 1] = '\0';
+-+					active_list = fallback;
+-+				}
+-+			} else {
+-+				state = expected;
+-+			}
+-+		}
+-+		if (state == 3) {
+-+			active_list = vmm_hide;
+-+		}
+-+		if (active_list != NULL &&
+-+		    native_vmm_present_hidden_in_list(active_list, proc_best_name(req->p))) {
+-+			vmm_present = 0;
+-+			__atomic_fetch_add(&native_vmm_hide_hits, 1, __ATOMIC_RELAXED);
+-+		}
+-+	}
+- 	return SYSCTL_OUT(req, &vmm_present, sizeof(vmm_present));
+- }
+- 
+diff --git a/patches/xnu-12377/series b/patches/xnu-12377/series
+index c864e41..7d78d65 100644
+--- a/patches/xnu-12377/series
++++ b/patches/xnu-12377/series
+@@ -25,4 +25,3 @@ sheng-startup-failure-log.patch
+ sheng-process-exit-log.patch
+ sheng-platform-sleep.patch
+ sheng-macos-compressor-swap.patch
+-macos-vmm-present-proc-filter.patch
