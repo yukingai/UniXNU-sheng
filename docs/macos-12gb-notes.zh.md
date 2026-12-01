@@ -57,7 +57,7 @@
 ### 3.2 温度（ThermalProbe + `cpufreq=5`）
 
 * `thermal=1`（或 `cpufreq=5`）映射 3 个 TSENS 控制器，日志里每轮打 `[thermal]`、`[thermal lmh]`、`[thermal limit]`。
-* 这些行原来挂在 `log-power` 组里，默认不打；`zus-plus-thermal` 把 `thermal` 和 `cpu thermal` 改到 LogSys，始终记录。
+* 这些行原来挂在 `log-power` 组里，默认不打；本分支把 `thermal` 和 `cpu thermal` 改到 LogSys，始终记录。
 
 ### 3.3 读日志时的坑
 

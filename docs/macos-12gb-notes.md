@@ -55,7 +55,7 @@ All three look the same to the user. The logs separate them.
 ### 3.2 Temperatures (`package/ThermalProbe.cpp`)
 
 * `thermal=1` or `cpufreq=5` maps the three TSENS controllers. Each log round prints `[thermal]`, `[thermal lmh]` and `[thermal limit]`.
-* These rows belonged to the `log-power` group. `zus-plus-thermal` moves `thermal` and `cpu thermal` to LogSys so they are always logged.
+* These rows belonged to the `log-power` group. This branch moves `thermal` and `cpu thermal` to LogSys so they are always logged.
 
 ### 3.3 Reading the boot log
 
