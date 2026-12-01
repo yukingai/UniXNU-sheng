@@ -39,18 +39,43 @@ Android 13, kernel `5.15.194`, SELinux `Enforcing` at the start.
 ## 3. The unlock sequence
 
 The toolbox is menu-driven and does most of the work itself. These are the stages it
-ran through and the few points where it waits for you.
+ran through and the few points where it waits for you. The screenshots are from this
+project's run, with device identifiers, kernel addresses and the tool's contact
+details blacked out.
 
 1. **Confirm and detect.** The tool lists supported devices and the data-wipe warning, then asks to continue (`y`). With USB debugging on it connects over adb and prints the device model, codename, firmware, patch level and SELinux state.
 2. **Pick the permissive/unlock scheme.** It offers `1` fastboot-permissive (old), `2` latest permissive + privilege escalation (for newer patches), `3` skip. For patch `2026.2.1` or later / `OS3.0.3xx`, choose **`2`**.
+
+   ![Device detected and scheme menu](images/unlock/01-detect.png)
+
 3. **Temporary root + SELinux permissive.** Scheme 2 pushes a payload and uses CVE-2026-43499 to get temporary root and set SELinux to `Permissive`. The device may freeze or reboot during this — that is expected; retry if it fails. It ends with SELinux `Permissive`.
+
+   ![Permissive step, exploit details redacted](images/unlock/02-permissive.png)
+
 4. **Write the engineering `abl`.** The tool writes `Pad6SPro_abl.elf` to both `abl_a` and `abl_b`, then reboots the device into fastboot. If a red exclamation screen appears, enter fastboot manually; that is normal.
 5. **fastboot write access + lock check.** It erases `frp`, confirms fastboot has write access, and checks the lock state (`unlocked: no`).
+
+   ![abl written, fastboot access, still locked](images/unlock/03-fastboot-locked.png)
+
 6. **Flash the engineering package.** When prompted, select the engineering package's `flash_all.bat` (path with no spaces/brackets/special characters). Confirm (`y`). The tool runs a full fastboot flash of the engineering build, sets the active slot to `a`, and reboots to the bootloader.
+
+   ![Selecting the engineering flash_all.bat](images/unlock/04-flash-engineering.png)
+
 7. **Pick the model manually.** Back in fastboot it shows codename `sheng`, lock state still locked, and asks you to pick the model for the legacy path: choose **`2` (小米平板6SPro / Pad 6S Pro)**. Picking the wrong model here is the main way to brick the device — choose carefully, or skip (`4`) if unsure.
+
+   ![Model selection menu](images/unlock/05-pick-model.png)
+
 8. **Bypass table + temporary unlock image.** The tool writes a verification-bypassing `gpt_both4` partition table and temporarily boots an unlock image. The screen goes garbled/white/black — expected. Reboot the device into fastboot manually when it asks.
+
+   ![Bypass table and temporary unlock image](images/unlock/06-unlock-image.png)
+
 9. **Verify.** It checks the lock state again and reports `unlocked: yes`. It then restores the original `gpt_both4` table and erases all data (factory reset).
+
+   ![unlocked: yes](images/unlock/07-unlocked.png)
+
 10. **Re-flash the official ROM.** With the bootloader now unlocked, select the official package's `flash_all.bat` and confirm (`y`). The tool does a full official flash, sets the active slot to `a`, and finishes. The bootloader is now unlocked.
+
+    ![Official reflash complete, unlock done](images/unlock/08-done.png)
 
 At the end the tablet is unlocked, wiped, and back on stock firmware — ready for the
 macOS [first install](macos-12gb.md#4-install-for-the-first-time).
