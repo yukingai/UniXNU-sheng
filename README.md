@@ -4,6 +4,8 @@
 [macOS 配置](https://unixnu.com/zh/porting/macos)，并记录 12 GB 机型的不同之处。问题分析与测量数据见
 [docs/macos-12gb-notes.zh.md](docs/macos-12gb-notes.zh.md)。English: [docs/macos-12gb.md](docs/macos-12gb.md).
 
+本文假设 Bootloader 已解锁。解锁步骤见 [docs/bootloader-unlock.zh.md](docs/bootloader-unlock.zh.md)。
+
 本分支基于 zus12873 的 macOS 栈（核心 `2130c59`、DarwinBoot `local/window-9g`、uefi-sheng），另加：
 
 | 内容 | 位置 | 作用 |

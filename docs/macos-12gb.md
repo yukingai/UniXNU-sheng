@@ -5,6 +5,8 @@ This guide builds and installs macOS 27.3 (26C5035r) on a 12 GB Xiaomi Pad 6S Pr
 [macOS configuration](https://unixnu.com/porting/macos) page and records what differs on the 12 GB unit. Findings and
 measurements are in [macos-12gb-notes.md](macos-12gb-notes.md). 中文版：[README.md](../README.md).
 
+This guide assumes the bootloader is already unlocked. To unlock it, see [bootloader-unlock.md](bootloader-unlock.md).
+
 The branch is zus12873's macOS stack (core `2130c59`, DarwinBoot `local/window-9g`, uefi-sheng) with these additions:
 
 | Addition | Source | Effect |
