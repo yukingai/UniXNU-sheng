@@ -129,7 +129,7 @@ sshd 跑起来之后，`ssh-remote/make-key.ps1` 会生成一个 SSH 密钥（�
    ![开机日志显示 SourceStorage: root policy handoff or authentication failed @SourceStorage.cpp:311](images/notes/sourcestorage-mismatch.jpg)
 
 2. **引导程序也要配套**：boot.img 的 Android kernel 段是 UEFI 固件（含 DarwinBoot）。旧核心之间可以混用；换到新核心必须用同一次编译的固件。
-3. **Data UUID**：新编译的内核里 Data UUID 是缓存种子的（ASCII 文本出现一次），改成自己的 UUID，并保留原镜像里的 `scratch-data.img`。
+3. **Data UUID**：新编译的内核里 Data UUID 是缓存种子的（ASCII 文本出现一次），改成自己的 UUID，并保留原镜像里的 `scratch-data.img`。`bootimg-payload.py list` 是拿内核里的 ASCII UUID 去匹配种子的字节，所以需要一个能启动的镜像。没有的话，UUID 就在种子本身里：种子是一个 APFS 容器，只有一个名为 `Data` 的卷，卷超级块（`APSB`）偏移 `0xF0` 处的 `apfs_vol_uuid` 就是它。可用 `bootimg-payload.py seed-uuid data.dbr` 读出。
 4. **启动参数 ≤ 1000 字节**：放不下的可以加进 `package/BootWatchdogPolicy.c` 的 `PE_builtin_boot_args`（命令行没有的参数从这里取）。**不要删 `ethernet=1`**——它是 Wi-Fi 的网络接口，删了开机卡在进度条 40%。
 5. **`scratch-data.img` 要跟整组镜像配套**：换过但没配套（或者干脆漏掉）的 `scratch-data.img`，可能比第 1 条的 root-policy 检查更晚才出问题：有一次截图显示绿条之后报 `offline scratch Data mount failed: 2 @kern_exec.c:10124`，当时 root-policy 握手其实已经过了。具体是种子、内核还是镜像不配套导致的，我们还没细查，只能确认这是和第 1 条、和第 7 节 9 GiB 的 `Compromised Data` 都不一样的独立故障。按 1–3 条把内核、policies、`scratch-data.img` 都保持来自同一次编译，目前为止没再遇到过。
 

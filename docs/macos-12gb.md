@@ -62,6 +62,11 @@ Artifacts are kept for one day:
 | `sheng-boot` | `boot.img`, `package.manifest.json`, `userdata-root.json` |
 | `sheng-macos-27` | Above plus `payload.img`, `kernel.macho`, `prime-list.*`, `userdata-root.img.zst` |
 
+On a public repository anyone signed in to GitHub can download these artifacts while they are kept. `boot.img` carries
+the Data seed (`scratch-data.img`), and the seed and `userdata-root.img.zst` hold the password hashes of the accounts
+from `UNIXNU_LAB_PASSWORD` and `UNIXNU_EXTRA_USERS`. Keep `retention-days: 1` in `.github/workflows/macos-lab.yml`, or
+build in a private repository. The Actions cache (**Actions → Caches**) also holds the seed; delete it when you stop.
+
 ## 4. Install for the first time
 
 This erases the Android userdata partition.
@@ -118,6 +123,16 @@ fastboot flash boot_b boot.img
 `.trustcache`, `.adt`) from the new build and the Data seed and `unixnu.toml` from the current image. All of these
 must come from one build: other root policies stop at `root policy handoff or authentication failed`, and another
 core's firmware leaves the kernel silent after the green bar.
+
+If no image that boots is left to run `list` on, read the UUID from the Data seed itself. The seed is an APFS container
+with one volume named `Data`; `seed-uuid` prints the UUID from its volume superblock. It takes a seed on its own
+(`data.dbr`, `scratch-data.img`) or a boot image (with `--tiano`):
+
+```sh
+python3 scripts/sheng-12gb/bootimg-payload.py seed-uuid data.dbr     # prints <UUID>  Data
+```
+
+`transplant` still needs a base image whose `scratch-data.img` is that seed.
 
 ## 7. Boot and check
 

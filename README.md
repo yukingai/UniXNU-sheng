@@ -60,6 +60,11 @@ Fork 本仓库，在 **Settings → Secrets and variables → Actions** 添加�
 | `sheng-boot` | `boot.img`、`package.manifest.json`、`userdata-root.json` |
 | `sheng-macos-27` | 以上加 `payload.img`、`kernel.macho`、`prime-list.*`、`userdata-root.img.zst` |
 
+公开仓库的产物在保留期内，任何登录 GitHub 的人都能下载。`boot.img` 里带有 Data 种子（`scratch-data.img`），种子和
+`userdata-root.img.zst` 里都有 `UNIXNU_LAB_PASSWORD`、`UNIXNU_EXTRA_USERS` 所建账户的密码哈希。请保持
+`.github/workflows/macos-lab.yml` 中的 `retention-days: 1`，或在私有仓库中构建。Actions 缓存（**Actions → Caches**）
+里也有种子，不再使用时请删除。
+
 ## 4. 首次安装
 
 这一步会清除 Android userdata 分区。
@@ -115,6 +120,16 @@ fastboot flash boot_b boot.img
 `transplant` 从新构建取固件和整套内核文件（`kernel.macho`、`.json`、`.rootpolicies`、`.gpuaddon`、`.trustcache`、
 `.adt`），从当前镜像保留 Data 种子和 `unixnu.toml`。这些文件必须来自同一次构建：root policy 不配套会停在
 `root policy handoff or authentication failed`；固件来自其他核心则绿条之后内核没有任何输出。
+
+如果已经没有能启动的镜像可以运行 `list`，可以直接从 Data 种子读出 UUID。种子是一个 APFS 容器，只有一个名为 `Data`
+的卷；`seed-uuid` 从它的卷超级块读出 UUID。参数可以是单独的种子（`data.dbr`、`scratch-data.img`），也可以是启动镜像
+（需加 `--tiano`）：
+
+```sh
+python3 scripts/sheng-12gb/bootimg-payload.py seed-uuid data.dbr     # 输出 <UUID>  Data
+```
+
+`transplant` 仍然需要一个 `scratch-data.img` 正是这份种子的基础镜像。
 
 ## 7. 启动与检查
 

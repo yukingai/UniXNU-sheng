@@ -9,6 +9,7 @@ EFI/UniXNU/Payloads/ (kernel.macho, its .json, .rootpolicies, .gpuaddon, .trustc
   bootimg-payload.py --tiano T cat IMG NAME > FILE
   bootimg-payload.py --tiano T args IMG [--add ARG]... [--remove KEY]... [--set KEY=VALUE]... [--out OUT]
   bootimg-payload.py --tiano T transplant --build NEW.img --base OLD.img --uuid DATA-UUID --out OUT [--add ARG]...
+  bootimg-payload.py [--tiano T] seed-uuid FILE
 
 NAME is a case-insensitive suffix of a payload path, for example kernel.macho or KERNEL~1.MAC (the volume keeps 8.3 names).
 T is the TianoCompress tool from EDK2 (BaseTools/Source/C/TianoCompress).
@@ -17,6 +18,10 @@ transplant builds OUT from the firmware and kernel payload set of NEW (a fresh C
 seed scratch-data.img and its unixnu.toml): the kernel, .json, .rootpolicies, .gpuaddon, .trustcache and .adt must come
 from one build, and so must the firmware. The kernel names the Data volume of the seed it was built with; transplant
 replaces that UUID with --uuid, the Data volume of the device, and refreshes kernel_sha256 in the kernel's JSON.
+
+seed-uuid prints the APFS volumes in a Data seed, read from their volume superblocks: FILE is a seed on its own
+(data.dbr, scratch-data.img) or a boot image (then --tiano is needed). The volume named Data gives --uuid for transplant
+when no image that boots on the device is left to run list on.
 """
 import argparse, hashlib, re, struct, subprocess, sys, tempfile, uuid
 from pathlib import Path
@@ -191,9 +196,28 @@ def data_uuids(kernel, seed):
     return sorted(u for u in found if set(u) - set('0-') and set(u) - set('F-') and uuid.UUID(u).bytes in seed)
 
 
+def apfs_volumes(seed):
+    """(name, UUID) of each APFS volume superblock (APSB) in the seed, in order, without repeats."""
+    seen = []
+    i = seed.find(b'APSB')
+    while i != -1:
+        base = i - 32  # the magic follows the 32-byte object header
+        if base >= 0 and len(seed) >= base + 768:
+            raw = seed[base + 0xF0:base + 0x100]  # apfs_vol_uuid
+            name = seed[base + 0x2C0:base + 0x2C0 + 256].split(b'\0')[0]  # apfs_volname
+            try:
+                entry = (name.decode(), str(uuid.UUID(bytes=raw)).upper())
+            except UnicodeDecodeError:
+                entry = None
+            if entry and entry[0] and set(raw) != {0} and entry not in seen:
+                seen.append(entry)
+        i = seed.find(b'APSB', i + 1)
+    return seen
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument('--tiano', required=True, help='TianoCompress executable')
+    ap.add_argument('--tiano', help='TianoCompress executable (needed for every command that opens a boot image)')
     sub = ap.add_subparsers(dest='cmd', required=True)
     s = sub.add_parser('list'); s.add_argument('img')
     s = sub.add_parser('cat'); s.add_argument('img'); s.add_argument('name')
@@ -203,7 +227,24 @@ def main():
     s = sub.add_parser('transplant'); s.add_argument('--build', required=True); s.add_argument('--base', required=True)
     s.add_argument('--uuid', required=True, help='Data volume UUID of the device (from the kernel of an image that boots)')
     s.add_argument('--out', required=True); s.add_argument('--add', action='append', default=[])
+    s = sub.add_parser('seed-uuid'); s.add_argument('file')
     a = ap.parse_args()
+    if a.cmd != 'seed-uuid' and not a.tiano:
+        ap.error('--tiano is required')
+
+    if a.cmd == 'seed-uuid':
+        data = Path(a.file).read_bytes()
+        if data[:8] == b'ANDROID!':
+            if not a.tiano:
+                ap.error('--tiano is required to read a boot image')
+            b = BootImage(a.file, a.tiano)
+            data = b.read(b.pick('SCRATC~1.IMG'))
+        vols = apfs_volumes(data)
+        if not vols:
+            sys.exit(f'{a.file}: no APFS volume superblock found')
+        for name, u in vols:
+            print(f'{u}  {name}')
+        return
 
     if a.cmd == 'list':
         b = BootImage(a.img, a.tiano)
