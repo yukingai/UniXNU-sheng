@@ -36,10 +36,23 @@
 * `/System/Volumes/VM` 解析到 Data 卷、可写、空间充足（官方 macos-vm-volume.patch），位置不是问题。
 * rponeawa 在 11-12 的报告里（`rponeawa/macos-memory-diagnostics-run139`）用 5 GiB 不可压缩数据测到交换能用到 4 GiB——所以交换在某些条件下是工作的，我们这边没测到交换真正发生。
 
+  ![活动监视器显示物理内存 9.51 GB、Swap Used: 0 bytes](images/notes/swap-zero-9gb-window.jpg)
+
+  有一次截图是在 Wi-Fi 连接失败时拍的（见下面 2.4，就是显示 link-local 地址那张），同一个面板里 `Swap Used` 显示的是 316.0 MB，而不是 0。这个读数只出现过这一次，没有专门复现过，所以暂时不改上面"交换从没发生"的结论；在专门复现之前，把 316 MB 这个读数当作未确认的个例，而不是交换恢复工作的证据。
+
 ### 2.3 开机高峰
 
 * 登录后 dasd、小组件、Siri、动态壁纸、VTDecoder、Spotlight（mds/mdsync）、图标服务重建 Metal 缓存同时启动，CPU 和内存一起顶满。
 * `disable-jobs=com.apple.dasd`（zusnodasd）明显缓解；`sudo mdutil -a -i off` 关掉 Spotlight 索引也能减轻内存压力。
+
+  ![活动监视器显示登录高峰期间 dasd 占用 118% CPU](images/notes/login-burst-dasd.jpg)
+
+### 2.4 一次没拿到正式 IP 的 Wi-Fi 连接
+
+* 有一张截图显示 Wi-Fi 详情面板里的地址是 `169.254.x.x`——也就是连接退回到了 link-local，没有从路由器拿到 DHCP 地址。这张截图和上面 2.2 里那个异常的 Swap 读数是同一张。
+* 这个现象只出现过一次，没有专门复现，所以这里只记录为一次性观察，不当作独立于已记录的"5 GHz Wi-Fi 连接即卡死"（见第 8 节）的新问题。
+
+  ![Wi-Fi 详情面板显示 169.254.x.x 的 link-local 地址；MAC 地址和附近的 SSID 已打码](images/notes/wifi-link-local-swap-316mb.jpg)
 
 ## 3. 诊断手段（都在代码里）
 
@@ -64,6 +77,19 @@
 * 每格日志的 `t=` 比内核消息时间戳晚约 24 秒；对齐时用 `[timebase] physical=` 换算。
 * 复位前最后几格可能没写进头部（`rounds=`），要直接按 `slot_first + 16×n` 块从 `log.bin` 里找真正的最后一格，用 `[pmic rtc] seconds=` 判断是不是同一次开机。
 
+### 3.4 GPU、延迟与触摸轨迹（`scripts/sheng-12gb/`）
+
+`read-sheng-log-win.py`（见 [macos-12gb.md](macos-12gb.md) 第 8 节）除了 `log.bin` 之外，还会把 `RUN/diag/files` 目录下的几个二进制轨迹文件一起保存下来。有四个解码脚本把它们转成 JSON/JSONL，用于帧时间和输入延迟分析：
+
+| 脚本 | 输入 | 输出 |
+| --- | --- | --- |
+| `decode-gpu-trace.py` | `gpu.trace.bin` | `events.jsonl` + `summary.json`：GPU 环提交/完成、显示翻转、fence、Turnip 渲染 pass |
+| `decode-sheng-latency.py` | `kernel.latency.bin`（可选 `--frames kernel.frames.bin`、`--touch kernel.touch.bin`） | `*.jsonl` + `*.analysis.json`：用户态异常、GPU 故障、线程等待、GPU 计数器增量；给了 `--touch` 就只看触摸活跃的时间窗 |
+| `decode-sheng-touchpath.py` | `kernel.touch.bin`（TPR1 触点流） | `--jsonl` 每条触点观测一行（HID 结果、起止、最近邻点、合并的峰值） |
+| `sheng-latency-report.py` | 已被上面三个脚本解码过的 `RUN/diag` 目录 | 一份 JSON 汇总：帧间隔百分位、GPU 分配 wire 耗时、超过 8.33 ms 的整屏 pass、编码线程调度、客户端崩溃 |
+
+这些和 `read-sheng-log-win.py` 原有的 `log.bin`/`slots.txt`/`msgbuf.txt` 解码是互补关系：采集完之后跑一遍，把原始轨迹文件变成第 2 节里引用的帧延迟、触摸延迟数据。
+
 ## 4. 温控调速器（`package/CpuFreqProbe.cpp`，`cpufreq=5`）
 
 * 模式 5 = 模式 4（按负载调频）+ 温度上限。每 16 个调度窗口（约 256 ms）采样一次，取 cpu0-2、cpu3-6、cpu7、cpuss、gpu 中最热的一个。
@@ -82,15 +108,23 @@
 本地不编译时，我们把新编译的内核移植进已有镜像（保留数据种子，避免 Initialize）。规则：
 
 1. **整组替换**：`kernel.macho`、`.json`、`.rootpolicies`（VRO）、`.gpuaddon`、`.trustcache`、`.adt` 必须来自同一次编译。只换内核不换 VRO → 开机报 `SourceStorage: root policy handoff or authentication failed`。
+
+   ![开机日志显示 SourceStorage: root policy handoff or authentication failed @SourceStorage.cpp:311](images/notes/sourcestorage-mismatch.jpg)
+
 2. **引导程序也要配套**：boot.img 的 Android kernel 段是 UEFI 固件（含 DarwinBoot）。旧核心之间可以混用；换到新核心必须用同一次编译的固件。
 3. **Data UUID**：新编译的内核里 Data UUID 是缓存种子的（ASCII 文本出现一次），改成自己的 UUID，并保留原镜像里的 `scratch-data.img`。
 4. **启动参数 ≤ 1000 字节**：放不下的可以加进 `package/BootWatchdogPolicy.c` 的 `PE_builtin_boot_args`（命令行没有的参数从这里取）。**不要删 `ethernet=1`**——它是 Wi-Fi 的网络接口，删了开机卡在进度条 40%。
+5. **`scratch-data.img` 要跟整组镜像配套**：换过但没配套（或者干脆漏掉）的 `scratch-data.img`，可能比第 1 条的 root-policy 检查更晚才出问题：有一次截图显示绿条之后报 `offline scratch Data mount failed: 2 @kern_exec.c:10124`，当时 root-policy 握手其实已经过了。具体是种子、内核还是镜像不配套导致的，我们还没细查，只能确认这是和第 1 条、和第 7 节 9 GiB 的 `Compromised Data` 都不一样的独立故障。按 1–3 条把内核、policies、`scratch-data.img` 都保持来自同一次编译，目前为止没再遇到过。
+
+   ![开机日志显示 offline scratch Data mount failed: 2 @kern_exec.c:10124](images/notes/scratch-data-mount-failed.jpg)
 
 ## 7. 新核心与 12 GB：为什么还不行
 
 我们试过把核心换成官方 11-26（zus12873 `cf924b2`）以用上新 GPU 驱动：
 
 * 官方 `devicetree.py` 和 DarwinBoot 的窗口上限是 8 GiB；9 GiB 窗口 → 菜单里 `DARWINBOOT: boot refused: Compromised Data`。
+
+  ![UniXNU 启动菜单显示 DARWINBOOT: boot refused: Compromised Data: firmware retained](images/notes/compromised-data-9gb.jpg)
 * 换成 zus 的 window-9g 引导程序要注意：unixnu 的 `update_submodules` 会执行 `git submodule update`，把手动 checkout 的子模块改回核心记录的版本——要先 `git add drivers/DarwinBoot`。
 * 引导程序对了以后，新内核仍在打出第一行日志前卡住：9 GiB 窗口还需要 zus 旧核心里的内核补丁（大窗口的 4 KiB 引导页表容量、窗口内排除区段、窗口外内存收编），官方新核心没有。
 * 结论：12 GB 机型要么等这些补丁进新核心，要么用 8 GiB 窗口（未测）。

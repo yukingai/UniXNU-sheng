@@ -34,10 +34,23 @@ All three look the same to the user. The logs separate them.
 * `/System/Volumes/VM` resolves into Data, is writable and has space (core `macos-vm-volume.patch`). Its location is not the problem.
 * rponeawa's report of 12 November (`rponeawa/macos-memory-diagnostics-run139`) measured swap growing to 4 GiB under 5 GiB of incompressible data. Swap works under some conditions; it never ran in our tests.
 
+  ![Activity Monitor showing 9.51 GB physical memory and Swap Used: 0 bytes](images/notes/swap-zero-9gb-window.jpg)
+
+  One capture taken during a Wi-Fi join failure (its link-local address is the subject of the screenshot below) showed `Swap Used: 316.0 MB` in the same panel instead of 0. We have not reproduced that reading outside of that one capture, so we are not revising the "swap never ran" finding above until it is reproduced deliberately; treat the 316 MB reading as unconfirmed rather than as evidence that swap is now working.
+
 ### 2.3 Login burst
 
 * After login, dasd, widgets, Siri, the dynamic wallpaper, VTDecoder, Spotlight (mds, mdsync) and the icon service's Metal cache rebuild start together and saturate CPU and memory.
 * `disable-jobs=com.apple.dasd` reduced the burst. `sudo mdutil -a -i off` reduces memory pressure further.
+
+  ![Activity Monitor showing dasd at 118% CPU during the login burst](images/notes/login-burst-dasd.jpg)
+
+### 2.4 A Wi-Fi join that never left link-local
+
+* One capture shows the Wi-Fi details sheet with a `169.254.x.x` address — a join that fell back to link-local instead of getting a DHCP lease from the router. The same capture is the one with the anomalous swap reading in 2.2 above.
+* We saw this once and did not reproduce it deliberately, so it is recorded here as a single observation, not as a confirmed issue separate from the already-documented 5 GHz freeze-on-join (section 8).
+
+  ![Wi-Fi details sheet showing a 169.254.x.x link-local address; MAC address and nearby SSIDs redacted](images/notes/wifi-link-local-swap-316mb.jpg)
 
 ## 3. Diagnostics
 
@@ -62,6 +75,19 @@ All three look the same to the user. The logs separate them.
 * A slot's `t=` lags the kernel message timestamps by about 24 s. Align with `[timebase] physical=`.
 * The header's `rounds=` can miss the last slots before a reset. Read slots directly from `log.bin` at block `slot_first + 16 × n` and use `[pmic rtc] seconds=` to keep to one boot.
 
+### 3.4 GPU, latency and touch traces (`scripts/sheng-12gb/`)
+
+`read-sheng-log-win.py` (section 8 of [macos-12gb.md](macos-12gb.md)) also saves a `RUN/diag/files` directory with binary trace files alongside `log.bin`. Four decode scripts turn these into JSON/JSONL for frame-timing and input-latency analysis:
+
+| Script | Input | Output |
+| --- | --- | --- |
+| `decode-gpu-trace.py` | `gpu.trace.bin` | `events.jsonl` + `summary.json`: GPU ring submit/retire, display flips, fences, Turnip render passes |
+| `decode-sheng-latency.py` | `kernel.latency.bin` (optionally `--frames kernel.frames.bin`, `--touch kernel.touch.bin`) | `*.jsonl` + `*.analysis.json`: user exceptions, GPU faults, thread waits, GPU counter deltas; narrowed to touch-active windows when `--touch` is given |
+| `decode-sheng-touchpath.py` | `kernel.touch.bin` (TPR1 contact stream) | `--jsonl` one row per touch-contact observation (HID result, begin/end, nearest peer, merged peaks) |
+| `sheng-latency-report.py` | a `RUN/diag` tree already decoded by the three scripts above | one JSON summary: frame-interval percentiles, GPU-allocation wire times, full-screen pass times over 8.33 ms, encode-thread scheduling, client crashes |
+
+These complement `read-sheng-log-win.py`'s existing `log.bin`/`slots.txt`/`msgbuf.txt` decode; run them after a capture to turn the raw trace files into the frame- and touch-latency figures referenced in section 2.
+
 ## 4. Thermal governor (`package/CpuFreqProbe.cpp`, `cpufreq=5`)
 
 * Mode 5 is mode 4 (load-based scaling) with a temperature ceiling. It samples every 16 windows (about 256 ms) and takes the hottest of cpu0-2, cpu3-6, cpu7, cpuss and gpu.
@@ -80,15 +106,23 @@ All three look the same to the user. The logs separate them.
 To keep the user's Data seed and avoid Initialize, we moved newly built payloads into an existing boot image. Rules:
 
 1. Replace the whole set from one build: `kernel.macho`, `.json`, `.rootpolicies`, `.gpuaddon`, `.trustcache` and `.adt`. A kernel with another build's root policies stops at `SourceStorage: root policy handoff or authentication failed`.
+
+   ![Boot log showing SourceStorage: root policy handoff or authentication failed @SourceStorage.cpp:311](images/notes/sourcestorage-mismatch.jpg)
+
 2. Use the same build's firmware. The Android kernel section of boot.img is the UEFI firmware with DarwinBoot. Builds on one core accept each other's firmware; a newer core needs its own.
 3. Replace the cached seed's Data UUID in the kernel (it appears once as ASCII) with the device's UUID, and keep the image's `scratch-data.img`.
 4. Kernel arguments are limited to 1000 bytes. Arguments that do not fit can go in `PE_builtin_boot_args` in `package/BootWatchdogPolicy.c`. Keep `ethernet=1`: it is the Wi-Fi network interface, and without it boot stops at 40 %.
+5. A `scratch-data.img` left behind by a different build (or omitted) can fail later than the root-policy check in item 1: one capture shows `offline scratch Data mount failed: 2 @kern_exec.c:10124` after the green bar, with the boot otherwise proceeding past the root-policy handoff. We have not isolated the exact mismatch that triggers it (seed vs. kernel vs. image), only that it is a distinct failure from item 1 and from the 9 GiB `Compromised Data` refusal in section 7. Keeping the whole image (kernel, policies and `scratch-data.img`) from one build, per items 1–3, has avoided it so far.
+
+   ![Boot log showing offline scratch Data mount failed: 2 @kern_exec.c:10124](images/notes/scratch-data-mount-failed.jpg)
 
 ## 7. Current core and the 12 GB window
 
 We tried the core of 26 November (zus12873 `cf924b2`) for the new GPU stack:
 
 * The official `devicetree.py` and DarwinBoot accept at most 8 GiB. A 9 GiB window gives `DARWINBOOT: boot refused: Compromised Data` in the menu.
+
+  ![UniXNU boot menu showing DARWINBOOT: boot refused: Compromised Data: firmware retained](images/notes/compromised-data-9gb.jpg)
 * unixnu's `update_submodules` runs `git submodule update` and restores the core's pinned DarwinBoot. Stage the window-9g checkout with `git add drivers/DarwinBoot` first.
 * With the correct loader, the new kernel stopped before its first log line. The 9 GiB window also needs kernel patches from zus12873's older core (4 KiB bootstrap table capacity, excluded ranges inside the window, outside-memory adoption), which the current core lacks.
 * A 12 GB device needs those patches in the current core, or an 8 GiB window (untested).

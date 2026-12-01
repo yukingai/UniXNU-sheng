@@ -141,6 +141,7 @@ sudo mdutil -a -i off          # Spotlight 索引
 1. 按住 **电源 + 音量下** 进入 fastboot。
 2. 启动只读日志读取器：`fastboot boot sheng-linux-log.img`。用 `package/linux-log/build-linux-log-boot.py` 生成；它不挂载、不写入 UFS。
 3. 运行 `python scripts\sheng-12gb\read-sheng-log-win.py --out sheng-logs`。脚本自动找到串口，保存 `log.bin`、`slots.txt`、`msgbuf.txt`、`latest.txt`，并让平板回到 fastboot。
+4. 要看 GPU、帧延迟、触摸延迟数据，对 `diag/files` 下对应的 `.bin` 文件依次跑 `decode-gpu-trace.py`、`decode-sheng-latency.py`、`decode-sheng-touchpath.py`，再对解码出来的 `diag` 目录跑 `sheng-latency-report.py`。每个脚本的输入输出见 [docs/macos-12gb-notes.zh.md 第 3.4 节](docs/macos-12gb-notes.zh.md#34-gpu延迟与触摸轨迹scriptssheng-12gb)。
 
 重点日志：`[thermal]` 与 `[cpu thermal]` 看温度；`kernel threads` 与 `KC` 看内核 CPU 占用（末尾出现 `VM_compressor`、
 `VM_memorystatus` 表示内存压力）；`[reset]` 看上次开机的 PMIC 复位原因。解码方法和时间对齐的注意事项见
