@@ -3,7 +3,7 @@
 This guide builds and installs macOS 27.3 (26C5035r) on a 12 GB Xiaomi Pad 6S Pro (sheng) from this fork's
 `sheng-12gb-macos` branch, from an unlocked tablet to a booted desktop. It follows the steps of the official
 [macOS configuration](https://unixnu.com/porting/macos) page and records what differs on the 12 GB unit. Findings and
-measurements are in [macos-12gb-notes.md](macos-12gb-notes.md). 中文版：[macos-12gb.zh.md](macos-12gb.zh.md).
+measurements are in [macos-12gb-notes.md](macos-12gb-notes.md). 中文版：[README.md](../README.md).
 
 The branch is zus12873's macOS stack (core `2130c59`, DarwinBoot `local/window-9g`, uefi-sheng) with these additions:
 

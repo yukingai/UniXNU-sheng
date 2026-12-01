@@ -1,6 +1,6 @@
 # 小米平板 6S Pro（sheng，12 GB）上的 macOS 27：稳定性研究记录（2026-11）
 
-代码在 `sheng-12gb-macos` 分支（第 9 节），构建步骤见 [macos-12gb.zh.md](macos-12gb.zh.md)。English: [macos-12gb-notes.md](macos-12gb-notes.md).
+代码在 `sheng-12gb-macos` 分支（第 9 节），构建步骤见 [README.md](../README.md)。English: [macos-12gb-notes.md](macos-12gb-notes.md).
 
 这是一台 12 GB + 512 GB 的 sheng 在 zus12873 的 macOS 栈上，从 2026-11-17 到 11-27 的调试记录：死机原因、加过的诊断、试过的改动、能用的和不能用的。代码都在本仓库的分支里（见第 6 节），这里记录的是结论和证据，供后来的人少走弯路。
 
@@ -97,7 +97,7 @@
 
 ## 8. 没成功的尝试（别再踩）
 
-* **"Mac 式交换"补丁**（`sheng-macos-compressor-swap.patch`，标签 `archive/zus-plus-swapfix`，未并入 `sheng-12gb-macos`）：压缩区快满时坚持交换、不叫 jetsam。实际交换没发生，进程也不再被杀，系统开机约 2 分钟就卡死——比不打补丁更糟。要改成"交换失败就退回杀进程"，或先查清交换为什么不写。
+* **"Mac 式交换"补丁**（`sheng-macos-compressor-swap.patch`，分支 `zus-plus-swapfix`，未并入 `sheng-12gb-macos`）：压缩区快满时坚持交换、不叫 jetsam。实际交换没发生，进程也不再被杀，系统开机约 2 分钟就卡死——比不打补丁更糟。要改成"交换失败就退回杀进程"，或先查清交换为什么不写。
 * **设备树加 `kern.swap_all_apps`**：本身能开机（之前开不了机是 VRO 没配套），但 iPad 式"应用交换"只换出被标为可交换的应用，对 macOS 进程效果未确认。
 * **限 6 核**（`cpus=` 会触发 ArmCpu 断言 panic；改 ADT cpu_regs 可开机但没解决问题）。
 * **5 GHz Wi-Fi**：连接时卡死，2.4 GHz 正常。
@@ -117,14 +117,14 @@
 | 亮度 | `patches/xnu-12377/macos-vmm-present-proc-filter.patch`、`vmm-hide=corebrightnessd` |
 | Windows 与镜像工具 | `scripts/sheng-12gb/` |
 
-失败的实验保留为标签（tag），不再占用分支：
+失败的实验保留为以下分支：
 
-| 标签 | 提交 | 内容 |
+| 分支 | 提交 | 内容 |
 | --- | --- | --- |
-| `archive/zus-plus-swapfix` | e17dbab | 压缩器交换补丁（第 8 节） |
-| `archive/zus-plus-next` | 0f4486c | 温控 + 交换补丁 + 亮度 |
-| `archive/zus-plus-next-gpu` | 82d5e93 | 新核心 + 新 GPU + 9 GiB 窗口（内核早期卡住） |
-| `archive/zus-plus-next-gpu-official` | 197d45a | 新核心 + 8 GiB 窗口（未编译） |
+| `zus-plus-swapfix` | e17dbab | 压缩器交换补丁（第 8 节） |
+| `zus-plus-next` | 0f4486c | 温控 + 交换补丁 + 亮度 |
+| `zus-plus-next-gpu` | 82d5e93 | 新核心 + 新 GPU + 9 GiB 窗口（内核早期卡住） |
+| `zus-plus-next-gpu-official` | 197d45a | 新核心 + 8 GiB 窗口（未编译） |
 
 ## 10. 致谢
 

@@ -95,7 +95,7 @@ We tried the core of 26 November (zus12873 `cf924b2`) for the new GPU stack:
 
 ## 8. Changes that did not work
 
-* `sheng-macos-compressor-swap.patch` (tag `archive/zus-plus-swapfix`, not in `sheng-12gb-macos`) keeps the swap decision instead of calling jetsam. Swap still did not run, jetsam no longer freed memory, and the system froze about 2 minutes after boot. This is worse than no patch. A fix must fall back to jetsam when no swap file can be written.
+* `sheng-macos-compressor-swap.patch` (branch `zus-plus-swapfix`, not in `sheng-12gb-macos`) keeps the swap decision instead of calling jetsam. Swap still did not run, jetsam no longer freed memory, and the system froze about 2 minutes after boot. This is worse than no patch. A fix must fall back to jetsam when no swap file can be written.
 * `kern.swap_all_apps` in the device tree boots when the root policies match, but iPadOS-style app swap only swaps processes marked swappable. Its effect on macOS processes is unconfirmed.
 * Six cores: `cpus=` panics in ArmCpu; trimming `cpu_regs` in the ADT boots but did not fix the freezes.
 * 5 GHz Wi-Fi freezes on join; 2.4 GHz works.
@@ -115,14 +115,14 @@ Branch `sheng-12gb-macos` holds everything that worked:
 | Brightness | `patches/xnu-12377/macos-vmm-present-proc-filter.patch`, `vmm-hide=corebrightnessd` |
 | Windows and image tools | `scripts/sheng-12gb/` |
 
-Experiments that failed are kept as tags, not branches:
+Experiments that failed are kept as branches:
 
-| Tag | Commit | Content |
+| Branch | Commit | Content |
 | --- | --- | --- |
-| `archive/zus-plus-swapfix` | e17dbab | Compressor swap patch (section 8) |
-| `archive/zus-plus-next` | 0f4486c | Governor, swap patch and brightness |
-| `archive/zus-plus-next-gpu` | 82d5e93 | Current core, new GPU, 9 GiB window (kernel stops early) |
-| `archive/zus-plus-next-gpu-official` | 197d45a | Current core, 8 GiB window (not built) |
+| `zus-plus-swapfix` | e17dbab | Compressor swap patch (section 8) |
+| `zus-plus-next` | 0f4486c | Governor, swap patch and brightness |
+| `zus-plus-next-gpu` | 82d5e93 | Current core, new GPU, 9 GiB window (kernel stops early) |
+| `zus-plus-next-gpu-official` | 197d45a | Current core, 8 GiB window (not built) |
 
 ## 10. Credits
 

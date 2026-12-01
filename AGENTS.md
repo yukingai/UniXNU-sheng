@@ -36,7 +36,7 @@ Run from the UniXNU checkout:
 ./unixnu build kernel --device ../UniXNU-sheng
 ```
 
-Use the README for firmware and payload inputs. Run existing checks
+Use README.upstream.md for firmware and payload inputs. Run existing checks
 relevant to the change. Report commands, outputs, missing inputs, and
 hardware observations separately. Record device boot, storage, display,
 input, and GPU checkpoints.
