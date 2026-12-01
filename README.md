@@ -1,8 +1,10 @@
 # 在 12 GB sheng 上运行 macOS 27
 
+<p align="center"><b>简体中文</b> | <a href="docs/macos-12gb.md">English</a></p>
+
 本文从已解锁的平板开始，用本仓库 `sheng-12gb-macos` 分支构建并安装 macOS 27.3（26C5035r），直到进入桌面。步骤顺序参照官方
 [macOS 配置](https://unixnu.com/zh/porting/macos)，并记录 12 GB 机型的不同之处。问题分析与测量数据见
-[docs/macos-12gb-notes.zh.md](docs/macos-12gb-notes.zh.md)。English: [docs/macos-12gb.md](docs/macos-12gb.md).
+[docs/macos-12gb-notes.zh.md](docs/macos-12gb-notes.zh.md)。
 
 本文假设 Bootloader 已解锁。解锁步骤见 [docs/bootloader-unlock.zh.md](docs/bootloader-unlock.zh.md)。
 

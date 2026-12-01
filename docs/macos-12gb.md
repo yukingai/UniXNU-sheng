@@ -1,9 +1,11 @@
 # macOS 27 on a 12 GB sheng
 
+<p align="center"><a href="../README.md">简体中文</a> | <b>English</b></p>
+
 This guide builds and installs macOS 27.3 (26C5035r) on a 12 GB Xiaomi Pad 6S Pro (sheng) from this fork's
 `sheng-12gb-macos` branch, from an unlocked tablet to a booted desktop. It follows the steps of the official
 [macOS configuration](https://unixnu.com/porting/macos) page and records what differs on the 12 GB unit. Findings and
-measurements are in [macos-12gb-notes.md](macos-12gb-notes.md). 中文版：[README.md](../README.md).
+measurements are in [macos-12gb-notes.md](macos-12gb-notes.md).
 
 This guide assumes the bootloader is already unlocked. To unlock it, see [bootloader-unlock.md](bootloader-unlock.md).
 
