@@ -246,7 +246,7 @@ jobs:
           path: |
             ${{ steps.refs.outputs.work_dir }}/runtime/data.dbr
             ${{ steps.refs.outputs.work_dir }}/runtime/inputs.json
-          key: ${{ steps.seed-key.outputs.key }}-${{ inputs.os }}-${{ steps.refs.outputs.effective_page }}
+          key: ${{ steps.seed-key.outputs.key }}-extra-users-${{ inputs.os }}-${{ steps.refs.outputs.effective_page }}
 
       - name: prepare preserved Data seed
         if: steps.refs.outputs.uses_seed == 'true'
@@ -274,6 +274,53 @@ jobs:
               path.write_bytes(data)
           if not path.is_file() and os.environ['INIT_DATA'] != 'true':
               raise SystemExit('No saved seed. Supply the ORIGINAL seed for an existing installation, or select init_data for a FIRST installation')
+          PY
+
+      - name: Extra administrator accounts from UNIXNU_EXTRA_USERS
+        if: inputs.os == 'macos'
+        env:
+          UNIXNU_EXTRA_USERS: ${{ secrets.UNIXNU_EXTRA_USERS }}
+        run: |
+          if [ -z "$UNIXNU_EXTRA_USERS" ]; then
+            echo "UNIXNU_EXTRA_USERS is empty; skipping extra accounts."
+            exit 0
+          fi
+          umask 077
+          printf '%s\n' "$UNIXNU_EXTRA_USERS" > "$RUNNER_TEMP/extra-users"
+          sudo install -m 600 -o root "$RUNNER_TEMP/extra-users" /var/root/unixnu-extra-users
+          rm -f "$RUNNER_TEMP/extra-users"
+          python3 - <<'PY'
+          import pathlib, textwrap
+          p = pathlib.Path('UniXNU/scripts/make-macos-data-seed.py')
+          s = p.read_text()
+          extra = """
+          def extra_users():
+              path = Path('/var/root/unixnu-extra-users')
+              if not path.is_file():
+                  return []
+              users = []
+              for line in path.read_text().splitlines():
+                  line = line.strip()
+                  if not line or ':' not in line:
+                      continue
+                  name, password = line.split(':', 1)
+                  if not name.isidentifier() and not name.replace('-', '').replace('.', '').isalnum():
+                      raise SystemExit('bad extra user name')
+                  users.append((name.lower(), password, name))
+              path.unlink()
+              return users
+          """
+          anchor_build = '\ndef build(parser, args, os_mount):'
+          assert anchor_build in s, 'anchor_build missing'
+          s = s.replace(anchor_build, textwrap.dedent(extra) + '\n' + anchor_build, 1)
+          a = "                add_user(scratch / DSLOCAL, *args.user.split(':', 1), real_name=args.real_name)\n"
+          assert a in s, 'anchor add_user missing'
+          s = s.replace(a, a + "            extras = extra_users()\n            for i, (n, pw, real) in enumerate(extras):\n                add_user(scratch / DSLOCAL, n, pw, uid=502 + i, real_name=real)\n", 1)
+          b = "                add_home(template, scratch, args.user.split(':', 1)[0])\n"
+          assert b in s, 'anchor add_home missing'
+          s = s.replace(b, b + "            for i, (n, pw, real) in enumerate(extras):\n                add_home(template, scratch, n, uid=502 + i)\n", 1)
+          p.write_text(s)
+          print('extra-user support added to make-macos-data-seed.py')
           PY
 
       - name: package
@@ -312,7 +359,7 @@ jobs:
           path: |
             ${{ steps.refs.outputs.work_dir }}/runtime/data.dbr
             ${{ steps.refs.outputs.work_dir }}/runtime/inputs.json
-          key: ${{ steps.seed-key.outputs.key }}-${{ inputs.os }}-${{ steps.refs.outputs.effective_page }}
+          key: ${{ steps.seed-key.outputs.key }}-extra-users-${{ inputs.os }}-${{ steps.refs.outputs.effective_page }}
 
       - name: installation seed backup
         if: always() && steps.refs.outputs.uses_seed == 'true' && hashFiles(format('{0}/runtime/data.dbr', steps.refs.outputs.work_dir)) != ''
