@@ -246,7 +246,7 @@ jobs:
           path: |
             ${{ steps.refs.outputs.work_dir }}/runtime/data.dbr
             ${{ steps.refs.outputs.work_dir }}/runtime/inputs.json
-          key: ${{ steps.seed-key.outputs.key }}-extra-users-${{ inputs.os }}-${{ steps.refs.outputs.effective_page }}
+          key: ${{ steps.seed-key.outputs.key }}-dualboot-unixnu-${{ inputs.os }}-${{ steps.refs.outputs.effective_page }}
 
       - name: prepare preserved Data seed
         if: steps.refs.outputs.uses_seed == 'true'
@@ -323,6 +323,27 @@ jobs:
           print('extra-user support added to make-macos-data-seed.py')
           PY
 
+      - name: Target unixnu GPT partition in ShengUfs (dual-boot)
+        if: inputs.os == 'macos'
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          h = Path('device/drivers/ShengUfs/RootLayout.h')
+          s = h.read_text()
+          old = '  static const char wanted[] = "userdata";'
+          new = '  static const char wanted[] = "unixnu";'
+          assert s.count(old) == 1, 'RootLayout.h anchor mismatch'
+          h.write_text(s.replace(old, new, 1))
+          t = Path('device/drivers/ShengUfs/tests/RootLayout.cpp')
+          if t.is_file():
+              ts = t.read_text()
+              old_t = 'for(unsigned i=0;i<8;++i)entries[56+2*i]="userdata"[i];'
+              new_t = 'for(unsigned i=0;i<6;++i)entries[56+2*i]="unixnu"[i];'
+              if old_t in ts:
+                  t.write_text(ts.replace(old_t, new_t))
+          print('ShengUfs target partition patched to unixnu')
+          PY
+
       - name: package
         working-directory: device
         env:
@@ -359,7 +380,7 @@ jobs:
           path: |
             ${{ steps.refs.outputs.work_dir }}/runtime/data.dbr
             ${{ steps.refs.outputs.work_dir }}/runtime/inputs.json
-          key: ${{ steps.seed-key.outputs.key }}-extra-users-${{ inputs.os }}-${{ steps.refs.outputs.effective_page }}
+          key: ${{ steps.seed-key.outputs.key }}-dualboot-unixnu-${{ inputs.os }}-${{ steps.refs.outputs.effective_page }}
 
       - name: installation seed backup
         if: always() && steps.refs.outputs.uses_seed == 'true' && hashFiles(format('{0}/runtime/data.dbr', steps.refs.outputs.work_dir)) != ''
